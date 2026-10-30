@@ -1,81 +1,132 @@
 name: GitHub Metrics
 
 on:
-  # Schedule daily update at midnight UTC (05:30 AM IST)
+  # Daily update at 05:30 AM IST
   schedule:
     - cron: "0 0 * * *"
-  # Allows manual triggers from the Actions tab
+
+  # Allow manual execution
   workflow_dispatch:
-  # Trigger on push to main or master
+
+  # Run whenever code is pushed to main or master
   push:
     branches:
       - main
       - master
 
+# Prevent overlapping workflow executions
 concurrency:
-  group: "metrics"
+  group: github-metrics
   cancel-in-progress: false
 
 jobs:
   github-metrics:
     runs-on: ubuntu-latest
+
     permissions:
       contents: write
+
     steps:
-      # =========================================================================
-      # 1. Languages Metrics Card (lowlighter/metrics languages plugin)
-      # =========================================================================
+
+      # =====================================================
+      # 1. LANGUAGE METRICS CARD
+      # =====================================================
       - name: Generate Language Metrics SVG
         uses: lowlighter/metrics@latest
+
         with:
-          # Use custom METRICS_TOKEN if configured, or fallback to GITHUB_TOKEN
-          token: ${{ secrets.METRICS_TOKEN || secrets.GITHUB_TOKEN }}
+          # GitHub Personal Access Token
+          token: ${{ secrets.METRICS_TOKEN }}
+
+          # GitHub username
           user: bishal7448
+
+          # Output file
           filename: metrics.plugin.languages.svg
+
+          # Disable default sections
           base: ""
+
+          # Timezone
           config_timezone: Asia/Kolkata
 
-          # ---------------- Languages Plugin Settings ----------------
+          # -------------------------------------------------
+          # Languages Plugin
+          # -------------------------------------------------
           plugin_languages: yes
-          # Display top 8 languages
+
+          # Enable detailed repository analysis
+          plugin_languages_indepth: yes
+
+          # Show top 8 languages
           plugin_languages_limit: 8
-          # Show both byte counts and percentage breakdowns
+
+          # Show language size and percentage
           plugin_languages_details: bytes-size, percentage
-          # Sections to display: most used languages + recently used languages
+
+          # Show most-used and recently-used languages
           plugin_languages_sections: most-used, recently-used
-          # Recent activity lookback
+
+          # Recent activity settings
           plugin_languages_recent_days: 14
           plugin_languages_recent_load: 300
           plugin_languages_recent_categories: markup, programming
-          # Palette colors matching GitHub's official syntax highlights
+
+          # GitHub language colors
           plugin_languages_colors: github
-          # Include all languages, threshold 0%
+
+          # Include all languages
           plugin_languages_threshold: 0%
-          # Aggregate remaining minor languages into "Other"
+
+          # Include other languages
           plugin_languages_other: yes
-          # Match git author signatures for accurate tracking
+
+          # Match commit authors
           commits_authoring: bishal7448, saha.bishal7676@gmail.com
 
-          # Output commit settings
+          # -------------------------------------------------
+          # Output Settings
+          # -------------------------------------------------
           output_action: commit
+
           committer_message: "chore(metrics): update language metrics [skip ci]"
 
-      # =========================================================================
-      # 2. General Overview & Contribution Metrics Card
-      # =========================================================================
+
+      # =====================================================
+      # 2. GENERAL PROFILE METRICS CARD
+      # =====================================================
       - name: Generate General Profile Metrics SVG
         uses: lowlighter/metrics@latest
+
         with:
-          token: ${{ secrets.METRICS_TOKEN || secrets.GITHUB_TOKEN }}
+          # GitHub Personal Access Token
+          token: ${{ secrets.METRICS_TOKEN }}
+
+          # GitHub username
           user: bishal7448
+
+          # Output file
           filename: metrics.general.svg
+
+          # -------------------------------------------------
+          # Base Sections
+          # -------------------------------------------------
           base: header, activity, community, repositories, metadata
+
+          # Timezone
           config_timezone: Asia/Kolkata
 
-          # Lines of code added/deleted
+          # -------------------------------------------------
+          # Lines of Code Plugin
+          # -------------------------------------------------
           plugin_lines: yes
+
+          # Contribution history
           plugin_lines_history_limit: 1
 
-          # Output commit settings
+          # -------------------------------------------------
+          # Output Settings
+          # -------------------------------------------------
           output_action: commit
+
           committer_message: "chore(metrics): update profile metrics [skip ci]"
