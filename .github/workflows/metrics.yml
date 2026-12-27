@@ -1,7 +1,7 @@
 name: GitHub Metrics
 
 # Redraws the profile cards in metrics/ once a day.
-# The heat maps are made by https://github.com/lowlighter/metrics and the
+# The heat map is made by https://github.com/lowlighter/metrics and the
 # language card by scripts/languages.py.
 #
 # Do not give the card steps an "id": the action then mistakes itself for a fork
@@ -67,46 +67,21 @@ jobs:
           plugin_calendar: yes
           plugin_calendar_limit: 0
 
-      - name: 3D contribution calendar
-        continue-on-error: true
-        uses: lowlighter/metrics@v3.34
-        with:
-          token: ${{ steps.token.outputs.usable == 'true' && secrets.METRICS_TOKEN || github.token }}
-          user: ${{ env.METRICS_USER }}
-          filename: isocalendar.svg
-          output_action: none
-          config_timezone: Asia/Kolkata
-          plugins_errors_fatal: yes
-          retries: 2
-          retries_delay: 20
-          base: ""
-          plugin_isocalendar: yes
-          plugin_isocalendar_duration: full-year
-
       - name: Languages
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/languages.py
 
-      # A card that fails keeps its last good image. The run only fails when
-      # neither heat map could be drawn.
+      # If the heat map fails, the run fails and the last good image stays.
       - name: Save the cards
         run: |
-          drawn=0
-          for card in calendar isocalendar; do
-            file="/metrics_renders/$card.svg"
-            if sudo test -s "$file"; then
-              sudo cat "$file" > "metrics/$card.svg"
-              drawn=$((drawn + 1))
-            else
-              echo "::warning::The $card card could not be drawn today. The last good image stays."
-            fi
-          done
-          if [[ "$drawn" == 0 ]]; then
-            echo "::error::No heat map could be drawn. Open the steps above for the reason."
+          file=/metrics_renders/calendar.svg
+          if ! sudo test -s "$file"; then
+            echo "::error::The heat map could not be drawn. Open the step above for the reason."
             exit 1
           fi
+          sudo cat "$file" > metrics/calendar.svg
           python3 scripts/dark_cards.py
           git add metrics
           if git diff --cached --quiet; then

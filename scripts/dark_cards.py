@@ -19,7 +19,7 @@ def add_viewbox(svg):
     return svg.replace(root, root[:-1] + f' viewBox="0 0 {size[1]} {size[2]}">', 1)
 
 
-for name in ("calendar", "isocalendar", "languages"):
+for name in ("calendar", "languages"):
     card = Path("metrics", name + ".svg")
     if not card.exists():
         continue
