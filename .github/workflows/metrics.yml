@@ -1,132 +1,120 @@
 name: GitHub Metrics
 
+# Redraws the profile cards in metrics/ once a day.
+# The heat maps are made by https://github.com/lowlighter/metrics and the
+# language card by scripts/languages.py.
+#
+# Do not give the card steps an "id": the action then mistakes itself for a fork
+# and tries to build its own Docker image, which fails.
+
 on:
-  # Daily update at 05:30 AM IST
   schedule:
-    - cron: "0 0 * * *"
-
-  # Allow manual execution
+    - cron: "23 1 * * *" # 06:53 IST
   workflow_dispatch:
-
-  # Run whenever code is pushed to main or master
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
+    paths: [".github/workflows/metrics.yml", "scripts/**"]
 
-# Prevent overlapping workflow executions
 concurrency:
-  group: github-metrics
+  group: github-metrics-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
+env:
+  METRICS_USER: bishal7448
+
 jobs:
-  github-metrics:
+  metrics:
     runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
-
+    timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v7
 
-      # =====================================================
-      # 1. LANGUAGE METRICS CARD
-      # =====================================================
-      - name: Generate Language Metrics SVG
-        uses: lowlighter/metrics@latest
+      # METRICS_TOKEN is optional. If it is missing, expired or revoked, the
+      # built-in token is used, so an old token can never break this workflow.
+      - name: Choose a token
+        id: token
+        env:
+          PAT: ${{ secrets.METRICS_TOKEN }}
+        run: |
+          usable=false
+          if [[ -n "$PAT" && "$PAT" != github_pat_* ]]; then
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' -H "Authorization: Bearer $PAT" https://api.github.com/user || true)
+            if [[ "$code" == 200 ]]; then usable=true; fi
+          fi
+          echo "usable=$usable" >> "$GITHUB_OUTPUT"
+          if [[ "$usable" == true ]]; then
+            echo "Using METRICS_TOKEN."
+          else
+            echo "::notice::METRICS_TOKEN is missing or no longer valid, so the built-in token is used (public data only)."
+          fi
 
+      - name: Contribution heat map
+        continue-on-error: true
+        uses: lowlighter/metrics@v3.34
         with:
-          # GitHub Personal Access Token
-          token: ${{ secrets.METRICS_TOKEN }}
-
-          # GitHub username
-          user: bishal7448
-
-          # Output file
-          filename: metrics.plugin.languages.svg
-
-          # Disable default sections
+          token: ${{ steps.token.outputs.usable == 'true' && secrets.METRICS_TOKEN || github.token }}
+          user: ${{ env.METRICS_USER }}
+          filename: calendar.svg
+          output_action: none
+          config_timezone: Asia/Kolkata
+          plugins_errors_fatal: yes
+          retries: 2
+          retries_delay: 20
           base: ""
+          plugin_calendar: yes
+          plugin_calendar_limit: 0
 
-          # Timezone
-          config_timezone: Asia/Kolkata
-
-          # -------------------------------------------------
-          # Languages Plugin
-          # -------------------------------------------------
-          plugin_languages: yes
-
-          # Enable detailed repository analysis
-          plugin_languages_indepth: yes
-
-          # Show top 8 languages
-          plugin_languages_limit: 8
-
-          # Show language size and percentage
-          plugin_languages_details: bytes-size, percentage
-
-          # Show most-used and recently-used languages
-          plugin_languages_sections: most-used, recently-used
-
-          # Recent activity settings
-          plugin_languages_recent_days: 14
-          plugin_languages_recent_load: 300
-          plugin_languages_recent_categories: markup, programming
-
-          # GitHub language colors
-          plugin_languages_colors: github
-
-          # Include all languages
-          plugin_languages_threshold: 0%
-
-          # Include other languages
-          plugin_languages_other: yes
-
-          # Match commit authors
-          commits_authoring: bishal7448, saha.bishal7676@gmail.com
-
-          # -------------------------------------------------
-          # Output Settings
-          # -------------------------------------------------
-          output_action: commit
-
-          committer_message: "chore(metrics): update language metrics [skip ci]"
-
-
-      # =====================================================
-      # 2. GENERAL PROFILE METRICS CARD
-      # =====================================================
-      - name: Generate General Profile Metrics SVG
-        uses: lowlighter/metrics@latest
-
+      - name: 3D contribution calendar
+        continue-on-error: true
+        uses: lowlighter/metrics@v3.34
         with:
-          # GitHub Personal Access Token
-          token: ${{ secrets.METRICS_TOKEN }}
-
-          # GitHub username
-          user: bishal7448
-
-          # Output file
-          filename: metrics.general.svg
-
-          # -------------------------------------------------
-          # Base Sections
-          # -------------------------------------------------
-          base: header, activity, community, repositories, metadata
-
-          # Timezone
+          token: ${{ steps.token.outputs.usable == 'true' && secrets.METRICS_TOKEN || github.token }}
+          user: ${{ env.METRICS_USER }}
+          filename: isocalendar.svg
+          output_action: none
           config_timezone: Asia/Kolkata
+          plugins_errors_fatal: yes
+          retries: 2
+          retries_delay: 20
+          base: ""
+          plugin_isocalendar: yes
+          plugin_isocalendar_duration: full-year
 
-          # -------------------------------------------------
-          # Lines of Code Plugin
-          # -------------------------------------------------
-          plugin_lines: yes
+      - name: Languages
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/languages.py
 
-          # Contribution history
-          plugin_lines_history_limit: 1
-
-          # -------------------------------------------------
-          # Output Settings
-          # -------------------------------------------------
-          output_action: commit
-
-          committer_message: "chore(metrics): update profile metrics [skip ci]"
+      # A card that fails keeps its last good image. The run only fails when
+      # neither heat map could be drawn.
+      - name: Save the cards
+        run: |
+          drawn=0
+          for card in calendar isocalendar; do
+            file="/metrics_renders/$card.svg"
+            if sudo test -s "$file"; then
+              sudo cat "$file" > "metrics/$card.svg"
+              drawn=$((drawn + 1))
+            else
+              echo "::warning::The $card card could not be drawn today. The last good image stays."
+            fi
+          done
+          if [[ "$drawn" == 0 ]]; then
+            echo "::error::No heat map could be drawn. Open the steps above for the reason."
+            exit 1
+          fi
+          python3 scripts/dark_cards.py
+          git add metrics
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "chore(metrics): update profile cards"
+          git pull -q --rebase
+          git push -q
